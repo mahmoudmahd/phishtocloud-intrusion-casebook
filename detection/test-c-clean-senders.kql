@@ -1,0 +1,29 @@
+// D4. Looks for: control test: do senders of clean mail ever match a sign-in address.
+// Lab data only, synthetic. Microsoft Sentinel Training Lab files, read from GitHub at a fixed commit (see data-sources.md).
+// Run in Azure Data Explorer (public help cluster) on 2026-12-29 at 15:10 UTC.
+// Result: 0 of 10 successful sign-ins came from any of the 32 clean sender addresses.
+let dmy = (s:string) { todatetime(strcat(substring(s,6,4),"-",substring(s,3,2),"-",substring(s,0,2)," ",substring(s,11,8))) };
+let mdy = (s:string) { todatetime(strcat(substring(s,6,4),"-",substring(s,0,2),"-",substring(s,3,2)," ",substring(s,11,8))) };
+let user = (u:string) { tostring(split(u,"@")[0]) };
+let Mail = union
+  (externaldata(L:string)[@"https://raw.githubusercontent.com/Azure/Azure-Sentinel/21a2eb28c11d980c93560ffe847a2516fcc75332/Tools/Microsoft-Sentinel-Training-Lab/Artifacts/Telemetry/Custom/MailGuard365_Threats_CL.csv"] with (format="txt") | extend c = parse_csv(L)
+   | where tostring(c[0]) matches regex "^[0-9]"
+   | project Gateway="MailGuard365", Time=mdy(tostring(c[0])), Subject=tostring(c[4]), SenderDomain=tostring(c[6]), SenderIP=tostring(c[7]), Recipient=user(tostring(c[8])), Action=tostring(c[11]), Verdict=tostring(c[12]), Attachment=tostring(c[17]), Sha256=tostring(c[19]), Urls=tostring(c[21]), SPF=tostring(c[22]), DKIM=tostring(c[23]), DMARC=tostring(c[24])),
+  (externaldata(L:string)[@"https://raw.githubusercontent.com/Azure/Azure-Sentinel/21a2eb28c11d980c93560ffe847a2516fcc75332/Tools/Microsoft-Sentinel-Training-Lab/Artifacts/Telemetry/Custom/SEG_MailGuard_CL.csv"] with (format="txt") | extend c = parse_csv(L)
+   | where tostring(c[1]) matches regex "^[0-9]"
+   | project Gateway="SEG MailGuard", Time=todatetime(tostring(c[1])), Subject=tostring(c[5]), SenderDomain=tostring(c[7]), SenderIP=tostring(c[8]), Recipient=user(tostring(c[9])), Action=tostring(c[12]), Verdict=tostring(c[13]), Attachment=tostring(c[18]), Sha256=tostring(c[20]), Urls=tostring(c[22]), SPF=tostring(c[23]), DKIM=tostring(c[24]), DMARC=tostring(c[25]));
+let Okta = externaldata(L:string)[@"https://raw.githubusercontent.com/Azure/Azure-Sentinel/21a2eb28c11d980c93560ffe847a2516fcc75332/Tools/Microsoft-Sentinel-Training-Lab/Artifacts/Telemetry/Custom/OktaV2_CL.csv"] with (format="txt") | extend c = parse_csv(L)
+  | where tostring(c[0]) matches regex "^[0-9]"
+  | project Time=dmy(tostring(c[0])), Event=tostring(c[2]), Message=tostring(c[3]), Outcome=tostring(c[4]), User=user(tostring(c[14])), Session=substring(tostring(c[20]),0,8), Method=tostring(c[24]), SrcIP=tostring(c[28]), Country=tostring(c[30]), OS=tostring(c[39]), Proxy=tostring(c[46]), Target=tostring(todynamic(tostring(c[50])).displayName);
+let Aws = externaldata(L:string)[@"https://raw.githubusercontent.com/Azure/Azure-Sentinel/21a2eb28c11d980c93560ffe847a2516fcc75332/Tools/Microsoft-Sentinel-Training-Lab/Artifacts/Telemetry/BuildIn/AWSCloudTrail.csv"] with (format="txt") | extend c = parse_csv(L)
+  | where tostring(c[0]) matches regex "^[0-9]"
+  | project Time=dmy(tostring(c[0])), Event=tostring(c[4]), Identity=tostring(c[13]), SrcIP=tostring(c[15]), Req=todynamic(tostring(c[17])), Login=tostring(todynamic(tostring(c[18])).ConsoleLogin), Mfa=tostring(c[31]);
+let SignIns = union
+  (Okta | where Event == "user.session.start" and Outcome == "SUCCESS"
+   | project Time, App="Okta", User, SrcIP, PasswordOnly = Method == "PASSWORD"),
+  (Aws | where Event == "ConsoleLogin" and Login == "Success"
+   | project Time, App="AWS console", User=Identity, SrcIP, PasswordOnly = Mfa == "False");
+let CleanSenders = Mail | where Verdict == "Clean" | distinct SenderIP;
+SignIns
+| summarize SignInsTested=count(), MatchCleanSender=countif(SrcIP in (CleanSenders))
+| extend CleanSendersTested=toscalar(CleanSenders | count)
