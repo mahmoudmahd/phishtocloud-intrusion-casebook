@@ -6,7 +6,7 @@ A Tier 1 investigation of one intrusion across mail, identity, endpoint and clou
 
 ## The case in short
 
-Someone used a phishing address to sign in as the user "mirage", gained admin rights in four minutes, created hidden admin accounts in AWS and Google Cloud, read six files and turned off audit logs. The user's computer ran `report.exe` and sent 183 MB to an outside server.
+Someone used a phishing address to sign in as the user "mirage", gained admin rights within a minute, created hidden admin accounts in AWS and Google Cloud, read six files and turned off audit logs. The user's computer ran `report.exe` and sent 183 MB to an outside server.
 
 | Stage | Verdict | Confidence | Main evidence |
 |---|---|---|---|
