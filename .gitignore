@@ -1,0 +1,12 @@
+# Raw logs and exports stay out of the repository
+*.csv
+*.log
+*.evtx
+*.pcap
+*.pcapng
+*.zip
+
+# Local settings and secrets
+.env
+*.pem
+*.key
