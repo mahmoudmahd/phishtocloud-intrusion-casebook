@@ -1,0 +1,19 @@
+// Q01. Looks for: every message that a mail gateway did not rate as clean, with its delivery action and sender checks.
+// Lab data only, synthetic. Microsoft Sentinel Training Lab files, read from GitHub at a fixed commit (see data-sources.md).
+// Run in Azure Data Explorer (public help cluster) on 2026-12-29 at 15:08 UTC.
+// Result: 14 messages; 12 delivered, 1 held, 1 quarantined. SPF and DMARC fail on all 14.
+let mdy = (s:string) { todatetime(strcat(substring(s,6,4),"-",substring(s,0,2),"-",substring(s,3,2)," ",substring(s,11,8))) };
+let user = (u:string) { tostring(split(u,"@")[0]) };
+let mask = (ip:string) { iff(ipv4_is_in_any_range(ip,"192.0.2.0/24","198.51.100.0/24","203.0.113.0/24","10.0.0.0/8"), ip, replace_regex(ip,@"^(\d+\.\d+)\.\d+\.\d+$",@"\1.x.x")) };
+let defang = (s:string) { replace_string(replace_string(s,".xyz","[.]xyz"),"https://","hxxps://") };
+let Mail = union
+  (externaldata(L:string)[@"https://raw.githubusercontent.com/Azure/Azure-Sentinel/21a2eb28c11d980c93560ffe847a2516fcc75332/Tools/Microsoft-Sentinel-Training-Lab/Artifacts/Telemetry/Custom/MailGuard365_Threats_CL.csv"] with (format="txt") | extend c = parse_csv(L)
+   | where tostring(c[0]) matches regex "^[0-9]"
+   | project Gateway="MailGuard365", Time=mdy(tostring(c[0])), Subject=tostring(c[4]), SenderDomain=tostring(c[6]), SenderIP=tostring(c[7]), Recipient=user(tostring(c[8])), Action=tostring(c[11]), Verdict=tostring(c[12]), Attachment=tostring(c[17]), Sha256=tostring(c[19]), Urls=tostring(c[21]), SPF=tostring(c[22]), DKIM=tostring(c[23]), DMARC=tostring(c[24])),
+  (externaldata(L:string)[@"https://raw.githubusercontent.com/Azure/Azure-Sentinel/21a2eb28c11d980c93560ffe847a2516fcc75332/Tools/Microsoft-Sentinel-Training-Lab/Artifacts/Telemetry/Custom/SEG_MailGuard_CL.csv"] with (format="txt") | extend c = parse_csv(L)
+   | where tostring(c[1]) matches regex "^[0-9]"
+   | project Gateway="SEG MailGuard", Time=todatetime(tostring(c[1])), Subject=tostring(c[5]), SenderDomain=tostring(c[7]), SenderIP=tostring(c[8]), Recipient=user(tostring(c[9])), Action=tostring(c[12]), Verdict=tostring(c[13]), Attachment=tostring(c[18]), Sha256=tostring(c[20]), Urls=tostring(c[22]), SPF=tostring(c[23]), DKIM=tostring(c[24]), DMARC=tostring(c[25]));
+Mail
+| where Verdict != "Clean"
+| project Time, Recipient, Action, Attachment, SenderDomain=defang(SenderDomain), SenderIP=mask(SenderIP), SPF, DKIM, DMARC, Verdict, Subject
+| order by Time asc

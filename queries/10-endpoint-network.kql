@@ -1,0 +1,13 @@
+// Q10. Looks for: where the victim workstation connected or tried to connect, by destination group.
+// Lab data only, synthetic. Microsoft Sentinel Training Lab files, read from GitHub at a fixed commit (see data-sources.md).
+// Run in Azure Data Explorer (public help cluster) on 2026-12-29 at 15:09 UTC.
+// Result: 125 denied internal attempts to 84 hosts on 124 ports, then allowed traffic to three external addresses (183 MB to 192.0.2.100).
+let dmy = (s:string) { todatetime(strcat(substring(s,6,4),"-",substring(s,3,2),"-",substring(s,0,2)," ",substring(s,11,8))) };
+let Firewall = externaldata(L:string)[@"https://raw.githubusercontent.com/Azure/Azure-Sentinel/21a2eb28c11d980c93560ffe847a2516fcc75332/Tools/Microsoft-Sentinel-Training-Lab/Artifacts/Telemetry/BuildIn/CommonSecurityLog.csv"] with (format="txt") | extend c = parse_csv(L)
+  | where tostring(c[0]) matches regex "^[0-9]"
+  | project Time=dmy(tostring(c[0])), Activity=tostring(c[5]), Action=tostring(c[8]), SrcIP=tostring(c[13]), SrcHost=tostring(c[17]), DstIP=tostring(c[20]), DstPort=toint(c[21]), SentBytes=tolong(c[31]), Message=tostring(c[41]);
+Firewall
+| where SrcHost == "win11a"
+| extend Destination = iff(DstIP startswith "10.0.1.", "internal 10.0.1.0/24", DstIP)
+| summarize Rows=count(), Hosts=dcount(DstIP), Ports=dcount(DstPort), SentMB=round(sum(SentBytes)/1000000.0,1), LargestMB=round(max(SentBytes)/1000000.0,1), First=min(Time), Last=max(Time) by Destination, Action
+| order by First asc

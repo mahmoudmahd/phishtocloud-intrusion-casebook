@@ -1,0 +1,38 @@
+// Q15. Looks for: addresses that appear in more than one log source, which is the evidence that links the stages.
+// Lab data only, synthetic. Microsoft Sentinel Training Lab files, read from GitHub at a fixed commit (see data-sources.md).
+// Run in Azure Data Explorer (public help cluster) on 2026-12-29 at 15:09 UTC.
+// Result: 7 shared addresses. 198.51.100.42 appears in mail, Okta, firewall, AWS and Google Cloud (53 rows).
+let dmy = (s:string) { todatetime(strcat(substring(s,6,4),"-",substring(s,3,2),"-",substring(s,0,2)," ",substring(s,11,8))) };
+let mdy = (s:string) { todatetime(strcat(substring(s,6,4),"-",substring(s,0,2),"-",substring(s,3,2)," ",substring(s,11,8))) };
+let user = (u:string) { tostring(split(u,"@")[0]) };
+let mask = (ip:string) { iff(ipv4_is_in_any_range(ip,"192.0.2.0/24","198.51.100.0/24","203.0.113.0/24","10.0.0.0/8"), ip, replace_regex(ip,@"^(\d+\.\d+)\.\d+\.\d+$",@"\1.x.x")) };
+let Mail = union
+  (externaldata(L:string)[@"https://raw.githubusercontent.com/Azure/Azure-Sentinel/21a2eb28c11d980c93560ffe847a2516fcc75332/Tools/Microsoft-Sentinel-Training-Lab/Artifacts/Telemetry/Custom/MailGuard365_Threats_CL.csv"] with (format="txt") | extend c = parse_csv(L)
+   | where tostring(c[0]) matches regex "^[0-9]"
+   | project Gateway="MailGuard365", Time=mdy(tostring(c[0])), Subject=tostring(c[4]), SenderDomain=tostring(c[6]), SenderIP=tostring(c[7]), Recipient=user(tostring(c[8])), Action=tostring(c[11]), Verdict=tostring(c[12]), Attachment=tostring(c[17]), Sha256=tostring(c[19]), Urls=tostring(c[21]), SPF=tostring(c[22]), DKIM=tostring(c[23]), DMARC=tostring(c[24])),
+  (externaldata(L:string)[@"https://raw.githubusercontent.com/Azure/Azure-Sentinel/21a2eb28c11d980c93560ffe847a2516fcc75332/Tools/Microsoft-Sentinel-Training-Lab/Artifacts/Telemetry/Custom/SEG_MailGuard_CL.csv"] with (format="txt") | extend c = parse_csv(L)
+   | where tostring(c[1]) matches regex "^[0-9]"
+   | project Gateway="SEG MailGuard", Time=todatetime(tostring(c[1])), Subject=tostring(c[5]), SenderDomain=tostring(c[7]), SenderIP=tostring(c[8]), Recipient=user(tostring(c[9])), Action=tostring(c[12]), Verdict=tostring(c[13]), Attachment=tostring(c[18]), Sha256=tostring(c[20]), Urls=tostring(c[22]), SPF=tostring(c[23]), DKIM=tostring(c[24]), DMARC=tostring(c[25]));
+let Okta = externaldata(L:string)[@"https://raw.githubusercontent.com/Azure/Azure-Sentinel/21a2eb28c11d980c93560ffe847a2516fcc75332/Tools/Microsoft-Sentinel-Training-Lab/Artifacts/Telemetry/Custom/OktaV2_CL.csv"] with (format="txt") | extend c = parse_csv(L)
+  | where tostring(c[0]) matches regex "^[0-9]"
+  | project Time=dmy(tostring(c[0])), Event=tostring(c[2]), Message=tostring(c[3]), Outcome=tostring(c[4]), User=user(tostring(c[14])), Session=substring(tostring(c[20]),0,8), Method=tostring(c[24]), SrcIP=tostring(c[28]), Country=tostring(c[30]), OS=tostring(c[39]), Proxy=tostring(c[46]), Target=tostring(todynamic(tostring(c[50])).displayName);
+let Firewall = externaldata(L:string)[@"https://raw.githubusercontent.com/Azure/Azure-Sentinel/21a2eb28c11d980c93560ffe847a2516fcc75332/Tools/Microsoft-Sentinel-Training-Lab/Artifacts/Telemetry/BuildIn/CommonSecurityLog.csv"] with (format="txt") | extend c = parse_csv(L)
+  | where tostring(c[0]) matches regex "^[0-9]"
+  | project Time=dmy(tostring(c[0])), Activity=tostring(c[5]), Action=tostring(c[8]), SrcIP=tostring(c[13]), SrcHost=tostring(c[17]), DstIP=tostring(c[20]), DstPort=toint(c[21]), SentBytes=tolong(c[31]), Message=tostring(c[41]);
+let Aws = externaldata(L:string)[@"https://raw.githubusercontent.com/Azure/Azure-Sentinel/21a2eb28c11d980c93560ffe847a2516fcc75332/Tools/Microsoft-Sentinel-Training-Lab/Artifacts/Telemetry/BuildIn/AWSCloudTrail.csv"] with (format="txt") | extend c = parse_csv(L)
+  | where tostring(c[0]) matches regex "^[0-9]"
+  | project Time=dmy(tostring(c[0])), Event=tostring(c[4]), Identity=tostring(c[13]), SrcIP=tostring(c[15]), Req=todynamic(tostring(c[17])), Login=tostring(todynamic(tostring(c[18])).ConsoleLogin), Mfa=tostring(c[31]);
+let Gcp = externaldata(L:string)[@"https://raw.githubusercontent.com/Azure/Azure-Sentinel/21a2eb28c11d980c93560ffe847a2516fcc75332/Tools/Microsoft-Sentinel-Training-Lab/Artifacts/Telemetry/BuildIn/GCPAuditLogs.csv"] with (format="txt") | extend c = parse_csv(L)
+  | where tostring(c[0]) matches regex "^[0-9]"
+  | project Time=dmy(tostring(c[0])), Method=tostring(c[8]), Resource=tostring(c[6]), SrcIP=tostring(todynamic(tostring(c[11])).callerIp), Req=todynamic(tostring(c[12])), Error=tostring(todynamic(tostring(c[16])).message), Identity=user(tostring(c[20]));
+union
+  (Mail | where Verdict != "Clean" | project Source="Mail", IP=SenderIP, Time, Who=Recipient),
+  (Okta | project Source="Okta", IP=SrcIP, Time, Who=User),
+  (Firewall | project Source="Firewall", IP=DstIP, Time, Who=SrcHost),
+  (Aws | project Source="AWS", IP=SrcIP, Time, Who=Identity),
+  (Aws | where Event == "ModifyInstanceAttribute" | project Source="AWS start-up script", IP=extract(@"(\d+\.\d+\.\d+\.\d+)",1,base64_decode_tostring(tostring(Req.userData.value))), Time, Who=Identity),
+  (Gcp | project Source="GCP", IP=SrcIP, Time, Who=Identity)
+| summarize Sources=make_set(Source), Rows=count(), First=min(Time), Last=max(Time), Who=make_set(Who) by IP
+| where array_length(Sources) > 1
+| project IP=mask(IP), Sources=strcat_array(Sources,", "), Rows, First, Last, Who=strcat_array(Who,", ")
+| order by Rows desc

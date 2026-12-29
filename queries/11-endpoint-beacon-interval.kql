@@ -1,0 +1,16 @@
+// Q11. Looks for: regular small connections to one external address, and the one large transfer.
+// Lab data only, synthetic. Microsoft Sentinel Training Lab files, read from GitHub at a fixed commit (see data-sources.md).
+// Run in Azure Data Explorer (public help cluster) on 2026-12-29 at 15:09 UTC.
+// Result: 12 connections, 115 to 123 s apart (average 119.6 s). One transfer of 182,986,352 bytes at 11:06:55.
+let dmy = (s:string) { todatetime(strcat(substring(s,6,4),"-",substring(s,3,2),"-",substring(s,0,2)," ",substring(s,11,8))) };
+let Firewall = externaldata(L:string)[@"https://raw.githubusercontent.com/Azure/Azure-Sentinel/21a2eb28c11d980c93560ffe847a2516fcc75332/Tools/Microsoft-Sentinel-Training-Lab/Artifacts/Telemetry/BuildIn/CommonSecurityLog.csv"] with (format="txt") | extend c = parse_csv(L)
+  | where tostring(c[0]) matches regex "^[0-9]"
+  | project Time=dmy(tostring(c[0])), Activity=tostring(c[5]), Action=tostring(c[8]), SrcIP=tostring(c[13]), SrcHost=tostring(c[17]), DstIP=tostring(c[20]), DstPort=toint(c[21]), SentBytes=tolong(c[31]), Message=tostring(c[41]);
+let C2 = Firewall | where SrcHost == "win11a" and DstIP == "192.0.2.100" and DstPort == 443 and Action == "allow";
+let Large = toscalar(C2 | where SentBytes > 1000000 | summarize make_bag(bag_pack(tostring(Time), SentBytes)));
+C2
+| where SentBytes < 1000000
+| order by Time asc
+| extend Gap = datetime_diff("second", Time, prev(Time))
+| summarize Connections=count(), First=min(Time), Last=max(Time), MinGapSec=min(Gap), AvgGapSec=round(avg(Gap),1), MaxGapSec=max(Gap)
+| extend LargeTransferBytes = Large

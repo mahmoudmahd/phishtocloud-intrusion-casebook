@@ -1,0 +1,20 @@
+// Q18. Looks for: sign-ins, changes and failed calls by every cloud identity except the two suspect ones.
+// Lab data only, synthetic. Microsoft Sentinel Training Lab files, read from GitHub at a fixed commit (see data-sources.md).
+// Run in Azure Data Explorer (public help cluster) on 2026-12-29 at 15:12 UTC.
+// Result: 13 events. Deployment work from 10.0.5.100, two MFA sign-ins, and four failed calls by eve.hacker.
+let dmy = (s:string) { todatetime(strcat(substring(s,6,4),"-",substring(s,3,2),"-",substring(s,0,2)," ",substring(s,11,8))) };
+let user = (u:string) { tostring(split(u,"@")[0]) };
+let mask = (ip:string) { iff(ipv4_is_in_any_range(ip,"192.0.2.0/24","198.51.100.0/24","203.0.113.0/24","10.0.0.0/8"), ip, replace_regex(ip,@"^(\d+\.\d+)\.\d+\.\d+$",@"\1.x.x")) };
+let Aws = externaldata(L:string)[@"https://raw.githubusercontent.com/Azure/Azure-Sentinel/21a2eb28c11d980c93560ffe847a2516fcc75332/Tools/Microsoft-Sentinel-Training-Lab/Artifacts/Telemetry/BuildIn/AWSCloudTrail.csv"] with (format="txt") | extend c = parse_csv(L)
+  | where tostring(c[0]) matches regex "^[0-9]"
+  | project Time=dmy(tostring(c[0])), Event=tostring(c[4]), Identity=tostring(c[13]), SrcIP=tostring(c[15]), Req=todynamic(tostring(c[17])), Login=tostring(todynamic(tostring(c[18])).ConsoleLogin), Mfa=tostring(c[31]);
+let Gcp = externaldata(L:string)[@"https://raw.githubusercontent.com/Azure/Azure-Sentinel/21a2eb28c11d980c93560ffe847a2516fcc75332/Tools/Microsoft-Sentinel-Training-Lab/Artifacts/Telemetry/BuildIn/GCPAuditLogs.csv"] with (format="txt") | extend c = parse_csv(L)
+  | where tostring(c[0]) matches regex "^[0-9]"
+  | project Time=dmy(tostring(c[0])), Method=tostring(c[8]), Resource=tostring(c[6]), SrcIP=tostring(todynamic(tostring(c[11])).callerIp), Req=todynamic(tostring(c[12])), Error=tostring(todynamic(tostring(c[16])).message), Identity=user(tostring(c[20]));
+union
+  (Aws | project Time, Cloud="AWS", Identity, Event, SrcIP, Mfa, Result=iff(Login == "Failure","failed","ok")),
+  (Gcp | project Time, Cloud="GCP", Identity, Event=extract(@"([^.]+\.[^.]+|[^.]+)$",1,Method), SrcIP, Mfa="not logged", Result=iff(isnotempty(Error),Error,"ok"))
+| where Identity !in ("mirage","backdoor-svc","backdoor-svc-gcp")
+| where Event == "ConsoleLogin" or Result != "ok" or Event has_any ("PutObject","TerminateInstances","AssumeRole","objects.create","instances.stop","instances.start")
+| project Time, Cloud, Identity, Event, SrcIP=mask(SrcIP), Mfa, Result
+| order by Time asc

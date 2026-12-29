@@ -1,0 +1,22 @@
+// Q06. Looks for: the two sign-in samples supplied with the course: many accounts failing from one address, then a success.
+// Lab data only, synthetic. Nine synthetic rows from the course pack, written into the query.
+// Run in Azure Data Explorer (public help cluster) on 2026-12-29 at 15:08 UTC.
+// Result: Two sprays from 203.0.113.45: 4 accounts then youssef.t after 93 s; 3 accounts then r.fathy after 5 s.
+let Course = datatable(Sample:string, Time:datetime, Account:string, SrcIP:string, Result:string)
+[
+  "auth-events-sample", datetime(2026-03-02 03:10:01), "ahmed.k", "203.0.113.45", "failure",
+  "auth-events-sample", datetime(2026-03-02 03:10:03), "sara.m", "203.0.113.45", "failure",
+  "auth-events-sample", datetime(2026-03-02 03:10:05), "mona.a", "203.0.113.45", "failure",
+  "auth-events-sample", datetime(2026-03-02 03:10:07), "youssef.t", "203.0.113.45", "failure",
+  "auth-events-sample", datetime(2026-03-02 03:11:40), "youssef.t", "203.0.113.45", "success",
+  "sample_signins", datetime(2026-03-14 08:01:12), "m.hassan", "203.0.113.45", "failure",
+  "sample_signins", datetime(2026-03-14 08:01:15), "s.adel", "203.0.113.45", "failure",
+  "sample_signins", datetime(2026-03-14 08:01:19), "k.nabil", "203.0.113.45", "failure",
+  "sample_signins", datetime(2026-03-14 08:01:24), "r.fathy", "203.0.113.45", "success"
+];
+let Failed = Course | where Result == "failure"
+  | summarize Failures=count(), AccountsTried=dcount(Account), FirstFailure=min(Time), LastFailure=max(Time), FailedAccounts=make_set(Account) by Sample, SrcIP;
+Failed
+| join kind=inner (Course | where Result == "success" | project Sample, SrcIP, SuccessTime=Time, SuccessAccount=Account) on Sample, SrcIP
+| project Sample, SrcIP, Failures, AccountsTried, FirstFailure, SuccessTime, SuccessAccount, SecondsAfterLastFailure=datetime_diff("second",SuccessTime,LastFailure), FailedBefore=set_has_element(FailedAccounts,SuccessAccount)
+| order by SuccessTime asc

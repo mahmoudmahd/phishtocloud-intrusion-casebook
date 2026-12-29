@@ -1,0 +1,24 @@
+// Q12. Looks for: changes and data reads in AWS from the two suspect addresses.
+// Lab data only, synthetic. Microsoft Sentinel Training Lab files, read from GitHub at a fixed commit (see data-sources.md).
+// Run in Azure Data Explorer (public help cluster) on 2026-12-29 at 15:09 UTC.
+// Result: 16 events: 14 by mirage and 2 sign-ins by backdoor-svc. None used MFA.
+let dmy = (s:string) { todatetime(strcat(substring(s,6,4),"-",substring(s,3,2),"-",substring(s,0,2)," ",substring(s,11,8))) };
+let mask = (ip:string) { iff(ipv4_is_in_any_range(ip,"192.0.2.0/24","198.51.100.0/24","203.0.113.0/24","10.0.0.0/8"), ip, replace_regex(ip,@"^(\d+\.\d+)\.\d+\.\d+$",@"\1.x.x")) };
+let Aws = externaldata(L:string)[@"https://raw.githubusercontent.com/Azure/Azure-Sentinel/21a2eb28c11d980c93560ffe847a2516fcc75332/Tools/Microsoft-Sentinel-Training-Lab/Artifacts/Telemetry/BuildIn/AWSCloudTrail.csv"] with (format="txt") | extend c = parse_csv(L)
+  | where tostring(c[0]) matches regex "^[0-9]"
+  | project Time=dmy(tostring(c[0])), Event=tostring(c[4]), Identity=tostring(c[13]), SrcIP=tostring(c[15]), Req=todynamic(tostring(c[17])), Login=tostring(todynamic(tostring(c[18])).ConsoleLogin), Mfa=tostring(c[31]);
+Aws
+| where SrcIP in ("198.51.100.42","203.0.113.77")
+| where Event == "GetObject" or not(Event matches regex "^(List|Describe|Get)")
+| extend Script = base64_decode_tostring(tostring(Req.userData.value))
+| extend ScriptIP = extract(@"(\d+\.\d+\.\d+\.\d+)", 1, Script)
+| extend Detail = case(
+    Event == "GetObject", strcat(tostring(Req.bucketName),"/",tostring(Req.key)),
+    Event == "RunInstances", strcat(tostring(Req.maxCount)," x ",tostring(Req.instanceType)),
+    Event == "AuthorizeSecurityGroupIngress", strcat("all protocols from ",tostring(Req.ipPermissions.items[0].ipRanges.items[0].cidrIp)),
+    Event == "AttachUserPolicy", strcat(tostring(Req.userName)," gets ",extract(@"policy/(.*)$",1,tostring(Req.policyArn))),
+    Event == "ModifyInstanceAttribute", replace_string(replace_string(replace_string(Script,"\n"," "),ScriptIP,mask(ScriptIP)),"https://","hxxps://"),
+    Event in ("StopLogging","DeleteTrail"), tostring(Req.name),
+    tostring(Req.userName))
+| project Time, Identity, Event, Detail, SrcIP, Mfa
+| order by Time asc

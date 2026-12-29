@@ -1,0 +1,13 @@
+// Q07. Looks for: the first detections on the victim workstation, with process, parent and command line.
+// Lab data only, synthetic. Microsoft Sentinel Training Lab files, read from GitHub at a fixed commit (see data-sources.md).
+// Run in Azure Data Explorer (public help cluster) on 2026-12-29 at 15:08 UTC.
+// Result: 4 detections from 14:46:27 to 15:18:42: execution, Run key, memory dump command, connection to the mail domain.
+let dmy = (s:string) { todatetime(strcat(substring(s,6,4),"-",substring(s,3,2),"-",substring(s,0,2)," ",substring(s,11,8))) };
+let defang = (s:string) { replace_string(replace_string(s,".xyz","[.]xyz"),"https://","hxxps://") };
+let Edr = externaldata(L:string)[@"https://raw.githubusercontent.com/Azure/Azure-Sentinel/21a2eb28c11d980c93560ffe847a2516fcc75332/Tools/Microsoft-Sentinel-Training-Lab/Artifacts/Telemetry/BuildIn/CrowdStrikeDetections.csv"] with (format="txt") | extend c = parse_csv(L)
+  | where tostring(c[0]) matches regex "^[0-9]"
+  | project Time=dmy(tostring(c[0])), Host=tostring(c[11]), Severity=tostring(c[20]), Status=tostring(c[28]), CommandLine=tostring(c[32]), File=tostring(c[42]), Parent=tostring(c[56]), ParentCommandLine=tostring(c[57]), Sha256=tostring(c[69]), User=tostring(c[78]), Description=tostring(c[87]), TechniqueId=tostring(c[122]);
+Edr
+| where Host == "win11a" and Time < datetime(2026-02-06 16:00)
+| project Time, User, File, CommandLine=defang(CommandLine), Parent, ParentCommandLine, TechniqueId, Rating=Severity
+| order by Time asc

@@ -1,0 +1,14 @@
+// Q05. Looks for: failed sign-ins, MFA checks and sign-in methods per user, to compare the suspect account with the others.
+// Lab data only, synthetic. Microsoft Sentinel Training Lab files, read from GitHub at a fixed commit (see data-sources.md).
+// Run in Azure Data Explorer (public help cluster) on 2026-12-29 at 15:08 UTC.
+// Result: No failed sign-ins for any user. mirage is the only user with admin actions (5) and has no MFA check.
+let dmy = (s:string) { todatetime(strcat(substring(s,6,4),"-",substring(s,3,2),"-",substring(s,0,2)," ",substring(s,11,8))) };
+let user = (u:string) { tostring(split(u,"@")[0]) };
+let Okta = externaldata(L:string)[@"https://raw.githubusercontent.com/Azure/Azure-Sentinel/21a2eb28c11d980c93560ffe847a2516fcc75332/Tools/Microsoft-Sentinel-Training-Lab/Artifacts/Telemetry/Custom/OktaV2_CL.csv"] with (format="txt") | extend c = parse_csv(L)
+  | where tostring(c[0]) matches regex "^[0-9]"
+  | project Time=dmy(tostring(c[0])), Event=tostring(c[2]), Message=tostring(c[3]), Outcome=tostring(c[4]), User=user(tostring(c[14])), Session=substring(tostring(c[20]),0,8), Method=tostring(c[24]), SrcIP=tostring(c[28]), Country=tostring(c[30]), OS=tostring(c[39]), Proxy=tostring(c[46]), Target=tostring(todynamic(tostring(c[50])).displayName);
+Okta
+| summarize Events=count(), SignIns=countif(Event == "user.session.start"), PasswordOnly=countif(Event == "user.session.start" and Method == "PASSWORD"),
+    MfaChecks=countif(Event == "user.authentication.auth_via_mfa"), Failures=countif(Outcome !in ("SUCCESS","ALLOW")),
+    AdminActions=countif(Event has_any ("privilege.grant","api_token.create","mfa.factor")), Countries=strcat_array(make_set(Country),",") by User
+| order by AdminActions desc, User asc

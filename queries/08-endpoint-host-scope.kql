@@ -1,0 +1,13 @@
+// Q08. Looks for: which hosts have detections and what kind, including alerts that the console closed as false positive.
+// Lab data only, synthetic. Microsoft Sentinel Training Lab files, read from GitHub at a fixed commit (see data-sources.md).
+// Run in Azure Data Explorer (public help cluster) on 2026-12-29 at 15:09 UTC.
+// Result: 54 detections on 8 hosts; 29 on win11a. 3 of the 5 shadow-copy deletions were closed as false positive in the console.
+let dmy = (s:string) { todatetime(strcat(substring(s,6,4),"-",substring(s,3,2),"-",substring(s,0,2)," ",substring(s,11,8))) };
+let Edr = externaldata(L:string)[@"https://raw.githubusercontent.com/Azure/Azure-Sentinel/21a2eb28c11d980c93560ffe847a2516fcc75332/Tools/Microsoft-Sentinel-Training-Lab/Artifacts/Telemetry/BuildIn/CrowdStrikeDetections.csv"] with (format="txt") | extend c = parse_csv(L)
+  | where tostring(c[0]) matches regex "^[0-9]"
+  | project Time=dmy(tostring(c[0])), Host=tostring(c[11]), Severity=tostring(c[20]), Status=tostring(c[28]), CommandLine=tostring(c[32]), File=tostring(c[42]), Parent=tostring(c[56]), ParentCommandLine=tostring(c[57]), Sha256=tostring(c[69]), User=tostring(c[78]), Description=tostring(c[87]), TechniqueId=tostring(c[122]);
+Edr
+| summarize Detections=count(), ReportExe=countif(File == "report.exe"), LsassDump=countif(CommandLine has "MiniDump"), Staging=countif(CommandLine has "xcopy"),
+    DefenderOff=countif(CommandLine has "DisableRealtimeMonitoring"), ShadowDelete=countif(CommandLine has "vssadmin"),
+    ShadowDeleteClosedAsFP=countif(CommandLine has "vssadmin" and Status == "false_positive"), First=min(Time), Last=max(Time) by Host, User
+| order by Detections desc, Host asc

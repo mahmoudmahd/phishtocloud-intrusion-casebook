@@ -1,0 +1,23 @@
+// Q13. Looks for: actions in Google Cloud from the same suspect address.
+// Lab data only, synthetic. Microsoft Sentinel Training Lab files, read from GitHub at a fixed commit (see data-sources.md).
+// Run in Azure Data Explorer (public help cluster) on 2026-12-29 at 15:12 UTC.
+// Result: 14 events: new service account with owner role, open firewall rule, 3 GPU instances, 3 files read, 2 log sinks removed or disabled.
+let dmy = (s:string) { todatetime(strcat(substring(s,6,4),"-",substring(s,3,2),"-",substring(s,0,2)," ",substring(s,11,8))) };
+let user = (u:string) { tostring(split(u,"@")[0]) };
+let Gcp = externaldata(L:string)[@"https://raw.githubusercontent.com/Azure/Azure-Sentinel/21a2eb28c11d980c93560ffe847a2516fcc75332/Tools/Microsoft-Sentinel-Training-Lab/Artifacts/Telemetry/BuildIn/GCPAuditLogs.csv"] with (format="txt") | extend c = parse_csv(L)
+  | where tostring(c[0]) matches regex "^[0-9]"
+  | project Time=dmy(tostring(c[0])), Method=tostring(c[8]), Resource=tostring(c[6]), SrcIP=tostring(todynamic(tostring(c[11])).callerIp), Req=todynamic(tostring(c[12])), Error=tostring(todynamic(tostring(c[16])).message), Identity=user(tostring(c[20]));
+Gcp
+| where SrcIP == "198.51.100.42"
+| extend Action = extract(@"([^.]+\.[^.]+|[^.]+)$", 1, Method)
+| extend Detail = case(
+    Method has "SetIamPolicy", strcat(tostring(Req.policy.bindings[0].role)," to ",tostring(split(tostring(Req.policy.bindings[0].members[0]),"@")[0]),iff(isempty(tostring(Req.resource)),""," on "),extract(@"serviceAccounts/([^@]+)",1,tostring(Req.resource))),
+    Method has "firewalls", strcat(tostring(Req.name)," from ",tostring(Req.sourceRanges[0])),
+    Method has "instances.insert", strcat(tostring(Req.name),", ",extract(@"([^/]+)$",1,tostring(Req.machineType))),
+    Method has "storage", strcat(tostring(Req.bucket),"/",tostring(Req.object)),
+    Method contains "UpdateSink", strcat(extract(@"([^/]+)$",1,tostring(Req.sinkName))," disabled=",tostring(Req.sink.disabled)),
+    Method contains "Sink", extract(@"([^/]+)$",1,tostring(Req.sinkName)),
+    Method contains "ServiceAccountKey", extract(@"serviceAccounts/([^@]+)",1,tostring(Req.name)),
+    tostring(Req.account_id))
+| project Time, Identity, Action, Detail, SrcIP
+| order by Time asc

@@ -1,0 +1,15 @@
+// Q03. Looks for: clean messages that also miss an SPF or DMARC pass, to test whether sender checks alone prove phishing.
+// Lab data only, synthetic. Microsoft Sentinel Training Lab files, read from GitHub at a fixed commit (see data-sources.md).
+// Run in Azure Data Explorer (public help cluster) on 2026-12-29 at 15:08 UTC.
+// Result: 32 clean and 14 flagged. 5 clean messages miss an SPF pass and 7 miss a DMARC pass, but none of them fails outright.
+let mdy = (s:string) { todatetime(strcat(substring(s,6,4),"-",substring(s,0,2),"-",substring(s,3,2)," ",substring(s,11,8))) };
+let user = (u:string) { tostring(split(u,"@")[0]) };
+let Mail = union
+  (externaldata(L:string)[@"https://raw.githubusercontent.com/Azure/Azure-Sentinel/21a2eb28c11d980c93560ffe847a2516fcc75332/Tools/Microsoft-Sentinel-Training-Lab/Artifacts/Telemetry/Custom/MailGuard365_Threats_CL.csv"] with (format="txt") | extend c = parse_csv(L)
+   | where tostring(c[0]) matches regex "^[0-9]"
+   | project Gateway="MailGuard365", Time=mdy(tostring(c[0])), Subject=tostring(c[4]), SenderDomain=tostring(c[6]), SenderIP=tostring(c[7]), Recipient=user(tostring(c[8])), Action=tostring(c[11]), Verdict=tostring(c[12]), Attachment=tostring(c[17]), Sha256=tostring(c[19]), Urls=tostring(c[21]), SPF=tostring(c[22]), DKIM=tostring(c[23]), DMARC=tostring(c[24])),
+  (externaldata(L:string)[@"https://raw.githubusercontent.com/Azure/Azure-Sentinel/21a2eb28c11d980c93560ffe847a2516fcc75332/Tools/Microsoft-Sentinel-Training-Lab/Artifacts/Telemetry/Custom/SEG_MailGuard_CL.csv"] with (format="txt") | extend c = parse_csv(L)
+   | where tostring(c[1]) matches regex "^[0-9]"
+   | project Gateway="SEG MailGuard", Time=todatetime(tostring(c[1])), Subject=tostring(c[5]), SenderDomain=tostring(c[7]), SenderIP=tostring(c[8]), Recipient=user(tostring(c[9])), Action=tostring(c[12]), Verdict=tostring(c[13]), Attachment=tostring(c[18]), Sha256=tostring(c[20]), Urls=tostring(c[22]), SPF=tostring(c[23]), DKIM=tostring(c[24]), DMARC=tostring(c[25]));
+Mail
+| summarize Messages=count(), SpfNotPass=countif(SPF != "Pass"), DmarcNotPass=countif(DMARC != "Pass"), DmarcFail=countif(DMARC == "Fail"), SpfFail=countif(SPF == "Fail") by Rating=iff(Verdict == "Clean","Clean","Not clean")
