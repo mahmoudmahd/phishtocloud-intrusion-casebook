@@ -2,8 +2,6 @@
 
 **How AI was used.** Claude (Anthropic) did the work in this casebook at the repository owner's request on 2026-12-29. It chose the public dataset, wrote and ran the queries in the owner's Azure Data Explorer session, and drafted every document. The owner's own check of the results is not recorded yet.
 
-The walkthrough video was also made by AI: Claude wrote the script and an open speech model (Kokoro) reads it.
-
 **Data shared.** Only synthetic data: the course pack and Microsoft's public training files. No real user, company or customer data was used, so there was nothing to redact. Public addresses were masked before publishing.
 
 **Decisions.** The AI took no response action. Containment steps are recommendations for Tier 2.

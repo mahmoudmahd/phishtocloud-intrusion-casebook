@@ -38,7 +38,6 @@ Four findings were judged benign or false positive. They are in the [case ticket
 | [evidence/](evidence/README.md) | Cropped screenshots of the results |
 | [ai-verification-log.md](ai-verification-log.md) | What AI did, what it got wrong and how that was checked |
 | [challenge-questions.md](challenge-questions.md) | Eight challenge questions with answers |
-| [defense/](defense/README.md) | AI-narrated walkthrough video (5 min 24 s) with transcript. Synthetic voice, not a recording of the repository owner |
 | [data-sources.md](data-sources.md) | Data origin, license, assumptions and gaps |
 
 ## MITRE ATT&CK
