@@ -1,0 +1,211 @@
+WEBVTT
+
+00:00:00.350 --> 00:00:05.131
+This is an AI narrated walkthrough of the PhishToCloud casebook.
+
+00:00:05.131 --> 00:00:06.797
+The voice is synthetic.
+
+00:00:06.797 --> 00:00:12.664
+The investigation was done with Claude, an AI assistant, on synthetic lab data.
+
+00:00:12.664 --> 00:00:19.763
+It covers four stages, the verdicts, what is still uncertain, and how the AI output was checked.
+
+00:00:20.817 --> 00:00:22.077
+First, the scope.
+
+00:00:22.077 --> 00:00:24.746
+This is an authorized, isolated lab.
+
+00:00:24.746 --> 00:00:28.528
+The course pack only had two small sign-in samples.
+
+00:00:28.528 --> 00:00:38.389
+So the main case uses Microsoft's public Sentinel Training Lab files, which include mail, sign-in, endpoint, firewall and cloud logs.
+
+00:00:38.389 --> 00:00:44.987
+Nineteen saved queries read those files at a fixed version, so anyone can run them again.
+
+00:00:46.050 --> 00:00:50.728
+The investigation followed the evidence from the inbox to the cloud.
+
+00:00:50.728 --> 00:00:55.199
+Phishing first, then identity, then the endpoint, then the cloud.
+
+00:00:55.199 --> 00:00:57.882
+At each step the question was the same.
+
+00:00:57.882 --> 00:01:02.903
+Which user, computer or address appears again, and does the log prove it?
+
+00:01:03.950 --> 00:01:05.339
+Stage one, phishing.
+
+00:01:05.339 --> 00:01:10.686
+Fourteen of forty six messages were flagged, and twelve were still delivered.
+
+00:01:10.686 --> 00:01:13.187
+All fourteen fail the sender checks.
+
+00:01:13.187 --> 00:01:16.520
+Five came from one address, ending in forty two.
+
+00:01:16.520 --> 00:01:19.715
+Three of those reached the user called mirage.
+
+00:01:19.715 --> 00:01:23.257
+The verdict is true positive, with high confidence.
+
+00:01:24.317 --> 00:01:25.663
+Stage two, identity.
+
+00:01:25.663 --> 00:01:34.080
+On the tenth of February, at ten forty three, mirage signed in from that same address, through a proxy, with only a password.
+
+00:01:34.080 --> 00:01:43.439
+Within four minutes the session gave itself the super admin role, created an API token, and changed the sign-in factors of three people.
+
+00:01:43.439 --> 00:01:45.526
+True positive, high confidence.
+
+00:01:45.526 --> 00:01:51.047
+There were no failed sign-ins before it, so how the password was taken is unknown.
+
+00:01:52.083 --> 00:01:53.896
+Stage three, the endpoint.
+
+00:01:53.896 --> 00:02:04.842
+On the computer win11a, Explorer started report.exe. That program added itself to start-up, and later named the same domain as the phishing mail.
+
+00:02:04.842 --> 00:02:14.185
+This is a true positive with high confidence on this computer, and medium confidence on seven others, because their records are short.
+
+00:02:15.250 --> 00:02:17.492
+Here is the most important doubt.
+
+00:02:17.492 --> 00:02:23.743
+The first run of the file is recorded forty two hours before the first mail that carries it.
+
+00:02:23.743 --> 00:02:26.596
+So the mail is not proven to be the cause.
+
+00:02:26.596 --> 00:02:28.974
+The file hash does not help either.
+
+00:02:28.974 --> 00:02:34.002
+It is the hash of an empty file, so it should not be used as an indicator.
+
+00:02:35.050 --> 00:02:36.670
+Stage four, the cloud.
+
+00:02:36.670 --> 00:02:42.487
+From the same address, the account signed in to AWS without a second factor.
+
+00:02:42.487 --> 00:02:50.439
+It created a hidden admin user, opened the network, read three sensitive files, and deleted the audit trail.
+
+00:02:50.439 --> 00:02:54.783
+An hour later the same steps were repeated in Google Cloud.
+
+00:02:54.783 --> 00:02:57.066
+True positive, high confidence.
+
+00:02:58.117 --> 00:03:03.260
+What connects the stages is one address that appears in five kinds of log.
+
+00:03:03.260 --> 00:03:08.264
+The links from mail to identity, and from identity to cloud, are strong.
+
+00:03:08.264 --> 00:03:13.754
+The link from mail to the computer is only medium, because of the time problem.
+
+00:03:14.817 --> 00:03:16.871
+Not everything was malicious.
+
+00:03:16.871 --> 00:03:20.697
+A deployment account terminated a server that morning.
+
+00:03:20.697 --> 00:03:32.246
+It always used one internal address and did only deployment work, so it is judged benign, with medium confidence, because there was no change record to confirm it.
+
+00:03:33.283 --> 00:03:41.894
+The detection improvement is a rule that alerts when someone signs in from an address that sent flagged mail in the last seven days.
+
+00:03:41.894 --> 00:03:46.656
+On the lab data it gives three matches, and all three are true positives.
+
+00:03:46.656 --> 00:03:50.374
+The first comes one minute before the first admin change.
+
+00:03:50.374 --> 00:03:56.766
+A wider version, using the whole network range, also matched jane.smith, who was a false positive.
+
+00:03:56.766 --> 00:04:00.419
+The rule still misses one sign-in from a second address.
+
+00:04:01.483 --> 00:04:03.210
+How was the AI checked?
+
+00:04:03.210 --> 00:04:08.806
+Every claim was compared with the raw rows, and seven were rejected or corrected.
+
+00:04:08.806 --> 00:04:13.712
+The first version of the story said the mail came before the infection.
+
+00:04:13.712 --> 00:04:15.784
+The logs did not support that.
+
+00:04:15.784 --> 00:04:22.347
+Two technique numbers were also out of date, and were replaced after checking MITRE's own data.
+
+00:04:23.383 --> 00:04:25.141
+Three challenge questions.
+
+00:04:25.141 --> 00:04:25.411
+One.
+
+00:04:25.411 --> 00:04:28.385
+Could the sign-in be an employee travelling?
+
+00:04:28.385 --> 00:04:35.549
+No. The address had already sent phishing mail to that employee, and it took admin rights within a minute.
+
+00:04:35.549 --> 00:04:39.874
+A signed approval for a security test would change this verdict.
+
+00:04:40.917 --> 00:04:41.193
+Two.
+
+00:04:41.193 --> 00:04:42.852
+Was company data stolen?
+
+00:04:42.852 --> 00:04:45.824
+Six files were opened, and that is certain.
+
+00:04:45.824 --> 00:04:51.562
+The computer also sent one hundred and eighty three megabytes to an outside server.
+
+00:04:51.562 --> 00:04:56.953
+But the content is encrypted, so theft is an inference with medium confidence.
+
+00:04:56.953 --> 00:04:57.368
+Three.
+
+00:04:57.368 --> 00:04:58.819
+What was not checked?
+
+00:04:58.819 --> 00:05:05.386
+Mail contents, DNS records, and anything that happened after the cloud logs were turned off.
+
+00:05:06.450 --> 00:05:11.401
+Every containment step in the report is a recommendation for Tier 2.
+
+00:05:11.401 --> 00:05:18.050
+Nothing was carried out, and no attacker is named, because the evidence does not identify one.
+
+00:05:18.050 --> 00:05:22.082
+All files, queries and screenshots are in the repository.
+
+00:05:22.082 --> 00:05:23.709
+Thank you for watching.
